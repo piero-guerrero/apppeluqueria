@@ -1,0 +1,203 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const { GoogleGenAI } = require('@google/genai');
+const db = require('./db');
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+app.use(cors());
+app.use(express.json());
+
+function tieneApiKeyConfigurada() {
+    const key = (process.env.GEMINI_API_KEY || '').trim();
+    return Boolean(
+        key &&
+        key !== 'tu_clave_aqui' &&
+        key !== 'TU_CLAVE_REAL_DE_AI_STUDIO'
+    );
+}
+
+function normalizarFila(row) {
+    return {
+        id: row.id,
+        nombre: row.nombre,
+        telefono: row.telefono,
+        servicio: row.servicio || '',
+        fechaCita: row.fecha_cita || '',
+        horaCita: row.hora_cita || '',
+        precio: Number(row.precio) || 0,
+        estado: row.estado || 'Pendiente',
+        notas: row.notas || '',
+        ultimoMensaje: row.ultimo_mensaje || '',
+        actualizadoEn: row.actualizado_en
+    };
+}
+
+app.get('/health', (req, res) => {
+    res.json({
+        ok: true,
+        servicio: 'backend-peluqueria',
+        modelo: GEMINI_MODEL,
+        geminiConfigurado: tieneApiKeyConfigurada()
+    });
+});
+
+app.post('/chat-prueba', (req, res) => {
+    const { mensaje } = req.body || {};
+    if (!mensaje || !String(mensaje).trim()) {
+        return res.status(400).json({ error: 'Debes enviar el campo "mensaje".' });
+    }
+    res.json({
+        recibido: mensaje,
+        respuesta: 'Recepción virtual activa. Listo para conectar Gemini.'
+    });
+});
+
+// CRUD Clientes / Citas (SQLite)
+app.get('/api/clientes', (req, res) => {
+    try {
+        const rows = db.prepare(`
+            SELECT * FROM clientes
+            ORDER BY CASE WHEN fecha_cita = '' THEN 1 ELSE 0 END, fecha_cita ASC, hora_cita ASC, id DESC
+        `).all();
+        res.json(rows.map(normalizarFila));
+    } catch (err) {
+        console.error('Error GET /api/clientes:', err);
+        res.status(500).json({ error: 'No se pudieron obtener los clientes.' });
+    }
+});
+
+app.post('/api/clientes', (req, res) => {
+    try {
+        const {
+            nombre,
+            telefono,
+            servicio = '',
+            fechaCita = '',
+            horaCita = '',
+            precio = 0,
+            estado = 'Pendiente',
+            notas = '',
+            ultimoMensaje = ''
+        } = req.body || {};
+
+        if (!String(nombre || '').trim() || !String(telefono || '').trim()) {
+            return res.status(400).json({ error: 'Nombre y teléfono son obligatorios.' });
+        }
+
+        const info = db.prepare(`
+            INSERT INTO clientes (nombre, telefono, servicio, fecha_cita, hora_cita, precio, estado, notas, ultimo_mensaje)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+            String(nombre).trim(),
+            String(telefono).trim(),
+            String(servicio).trim(),
+            String(fechaCita).trim(),
+            String(horaCita).trim(),
+            Number(precio) || 0,
+            String(estado || 'Pendiente').trim(),
+            String(notas).trim(),
+            String(ultimoMensaje).trim()
+        );
+
+        const creado = db.prepare('SELECT * FROM clientes WHERE id = ?').get(info.lastInsertRowid);
+        res.status(201).json(normalizarFila(creado));
+    } catch (err) {
+        console.error('Error POST /api/clientes:', err);
+        res.status(500).json({ error: 'No se pudo guardar el cliente.' });
+    }
+});
+
+app.put('/api/clientes/:id', (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        const actual = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+        if (!actual) return res.status(404).json({ error: 'Cliente no encontrado.' });
+
+        const body = req.body || {};
+        const nombre = body.nombre !== undefined ? String(body.nombre).trim() : actual.nombre;
+        const telefono = body.telefono !== undefined ? String(body.telefono).trim() : actual.telefono;
+        const servicio = body.servicio !== undefined ? String(body.servicio).trim() : actual.servicio;
+        const fechaCita = body.fechaCita !== undefined ? String(body.fechaCita).trim() : actual.fecha_cita;
+        const horaCita = body.horaCita !== undefined ? String(body.horaCita).trim() : actual.hora_cita;
+        const precio = body.precio !== undefined ? (Number(body.precio) || 0) : actual.precio;
+        const estado = body.estado !== undefined ? String(body.estado).trim() : actual.estado;
+        const notas = body.notas !== undefined ? String(body.notas).trim() : actual.notas;
+        const ultimoMensaje = body.ultimoMensaje !== undefined ? String(body.ultimoMensaje).trim() : actual.ultimo_mensaje;
+
+        db.prepare(`
+            UPDATE clientes
+            SET nombre = ?, telefono = ?, servicio = ?, fecha_cita = ?, hora_cita = ?,
+                precio = ?, estado = ?, notas = ?, ultimo_mensaje = ?, actualizado_en = CURRENT_TIMESTAMP
+            WHERE id = ?
+        `).run(nombre, telefono, servicio, fechaCita, horaCita, precio, estado, notas, ultimoMensaje, id);
+
+        const actualizado = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
+        res.json(normalizarFila(actualizado));
+    } catch (err) {
+        console.error('Error PUT /api/clientes/:id:', err);
+        res.status(500).json({ error: 'No se pudo actualizar el cliente.' });
+    }
+});
+
+app.delete('/api/clientes/:id', (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        const info = db.prepare('DELETE FROM clientes WHERE id = ?').run(id);
+        if (info.changes === 0) return res.status(404).json({ error: 'Cliente no encontrado.' });
+        res.json({ ok: true });
+    } catch (err) {
+        console.error('Error DELETE /api/clientes/:id:', err);
+        res.status(500).json({ error: 'No se pudo eliminar el cliente.' });
+    }
+});
+
+app.post('/api/ia-cita', async (req, res) => {
+    try {
+        const { mensaje, cliente } = req.body || {};
+        if (!mensaje || !String(mensaje).trim()) {
+            return res.status(400).json({ error: 'Debes enviar el campo "mensaje".' });
+        }
+        if (!tieneApiKeyConfigurada()) {
+            return res.status(400).json({ error: 'Falta configurar GEMINI_API_KEY en .env' });
+        }
+
+        const contextoCliente = cliente
+            ? `Cliente: ${cliente.nombre || 'N/A'}, Servicio/Notas: ${cliente.notas || cliente.servicio || 'ninguna'}.`
+            : '';
+
+        const prompt = [
+            'Eres recepcionista virtual de una peluquería/barbería.',
+            'Responde breve, amable y en español para ayudar a coordinar o confirmar una cita por WhatsApp.',
+            'No menciones ni repitas el número de teléfono del cliente en el mensaje.',
+            contextoCliente,
+            `Mensaje: ${mensaje}`
+        ].join(' ');
+
+        const response = await ai.models.generateContent({
+            model: GEMINI_MODEL,
+            contents: prompt
+        });
+
+        res.json({
+            respuesta: response.text,
+            modelo: GEMINI_MODEL
+        });
+    } catch (err) {
+        const status = err?.status || err?.statusCode || 500;
+        console.error('Error Gemini:', err);
+        res.status(status).json({
+            error: 'Error al consultar Gemini',
+            detalle: err?.message || 'Error desconocido',
+            modelo: GEMINI_MODEL
+        });
+    }
+});
+
+app.listen(PORT, () => {
+    console.log(`Servidor corriendo en http://localhost:${PORT} (modelo: ${GEMINI_MODEL})`);
+});

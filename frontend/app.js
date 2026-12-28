@@ -1,0 +1,416 @@
+const API_BASE = 'http://localhost:3001';
+const API_IA_URL = `${API_BASE}/api/ia-cita`;
+const API_CLIENTES_URL = `${API_BASE}/api/clientes`;
+
+const form = document.getElementById('form-cliente');
+const listaClientes = document.getElementById('lista-clientes');
+const buscador = document.getElementById('buscador');
+const submitBtn = form.querySelector('button[type="submit"]');
+
+let clientes = JSON.parse(localStorage.getItem('clientes')) || [];
+let editandoId = null;
+let redactandoId = null;
+let clienteModalActual = null;
+let backendDisponible = true;
+
+// Botón cancelar edición (se crea una sola vez)
+const btnCancelar = document.createElement('button');
+btnCancelar.type = 'button';
+btnCancelar.textContent = 'Cancelar';
+btnCancelar.className = 'btn-cancelar';
+btnCancelar.style.display = 'none';
+form.appendChild(btnCancelar);
+
+// Referencias del modal IA
+const modalIA = document.getElementById('modal-ia');
+const modalIACliente = document.getElementById('modal-ia-cliente');
+const iaContexto = document.getElementById('ia-contexto');
+const iaMensaje = document.getElementById('ia-mensaje');
+const iaEstado = document.getElementById('ia-estado');
+const btnGenerarIA = document.getElementById('btn-generar-ia');
+const btnCopiarIA = document.getElementById('btn-copiar-ia');
+const btnEnviarWAIA = document.getElementById('btn-enviar-wa-ia');
+const btnCerrarIA = document.getElementById('btn-cerrar-ia');
+
+function guardarDatosLocal() {
+    localStorage.setItem('clientes', JSON.stringify(clientes));
+}
+
+function normalizarTelefonoPE(telefono) {
+    let numero = String(telefono || '').replace(/\D/g, '');
+    if (!numero.startsWith('51') && numero.length === 9) {
+        numero = '51' + numero;
+    }
+    return numero;
+}
+
+function armarLinkWhatsApp(cliente, mensajePersonalizado = '') {
+    const numero = normalizarTelefonoPE(cliente.telefono);
+    const citaTxt = cliente.fechaCita
+        ? ` el ${cliente.fechaCita}${cliente.horaCita ? ` a las ${cliente.horaCita}` : ''}`
+        : '';
+    const servicioTxt = cliente.servicio ? ` (${cliente.servicio})` : '';
+    const mensaje = mensajePersonalizado.trim()
+        || `Hola ${cliente.nombre}, te escribimos de la peluquería para confirmar tu cita${servicioTxt}${citaTxt}.`;
+
+    return `https://wa.me/${numero}?text=${encodeURIComponent(mensaje)}`;
+}
+
+function limpiarEdicion() {
+    editandoId = null;
+    submitBtn.textContent = 'Registrar Cliente';
+    btnCancelar.style.display = 'none';
+    form.reset();
+    const estadoInput = document.getElementById('estado');
+    if (estadoInput) estadoInput.value = 'Pendiente';
+}
+
+btnCancelar.addEventListener('click', limpiarEdicion);
+
+function escaparHTML(texto) {
+    return String(texto ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function leerFormularioCliente() {
+    return {
+        nombre: document.getElementById('nombre').value.trim(),
+        telefono: document.getElementById('telefono').value.trim(),
+        servicio: document.getElementById('servicio')?.value.trim() || '',
+        fechaCita: document.getElementById('fecha-cita')?.value || '',
+        horaCita: document.getElementById('hora-cita')?.value || '',
+        precio: Number(document.getElementById('precio')?.value) || 0,
+        estado: document.getElementById('estado')?.value || 'Pendiente',
+        notas: document.getElementById('notas')?.value.trim() || ''
+    };
+}
+
+async function cargarClientes() {
+    try {
+        const res = await fetch(API_CLIENTES_URL);
+        if (!res.ok) throw new Error('Error al cargar clientes desde SQLite');
+        clientes = await res.json();
+        backendDisponible = true;
+        guardarDatosLocal();
+    } catch (err) {
+        console.warn('Usando respaldo localStorage:', err.message);
+        backendDisponible = false;
+        clientes = JSON.parse(localStorage.getItem('clientes')) || [];
+    }
+    renderizarClientes(buscador.value);
+}
+
+async function crearClienteAPI(payload) {
+    const res = await fetch(API_CLIENTES_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'No se pudo guardar el cliente en SQLite');
+    }
+    return res.json();
+}
+
+async function actualizarClienteAPI(id, payload) {
+    const res = await fetch(`${API_CLIENTES_URL}/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'No se pudo actualizar el cliente en SQLite');
+    }
+    return res.json();
+}
+
+async function eliminarClienteAPI(id) {
+    const res = await fetch(`${API_CLIENTES_URL}/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'No se pudo eliminar el cliente en SQLite');
+    }
+}
+
+function renderizarClientes(filtro = '') {
+    listaClientes.innerHTML = '';
+
+    const texto = String(filtro || '').trim().toLowerCase();
+    const filtrados = clientes.filter(c =>
+        c.nombre.toLowerCase().includes(texto) ||
+        String(c.telefono).includes(texto) ||
+        String(c.servicio || '').toLowerCase().includes(texto) ||
+        String(c.estado || '').toLowerCase().includes(texto)
+    );
+
+    filtrados.forEach((cliente) => {
+        const fila = document.createElement('tr');
+        const waLink = armarLinkWhatsApp(cliente);
+        const estaGenerando = redactandoId === cliente.id;
+        const citaTxt = [cliente.fechaCita, cliente.horaCita].filter(Boolean).join(' ') || '-';
+        const precioNum = Number(cliente.precio) || 0;
+        const ultimoTxt = cliente.ultimoMensaje
+            ? `<small style="display:block;color:#6b7280;margin-top:4px;">Último WA: ${escaparHTML(String(cliente.ultimoMensaje).slice(0, 70))}</small>`
+            : '';
+
+        fila.innerHTML = `
+            <td><strong>${escaparHTML(cliente.nombre)}</strong><br><small>${escaparHTML(cliente.telefono)}</small></td>
+            <td>${escaparHTML(citaTxt)}</td>
+            <td>${escaparHTML(cliente.servicio || '-')} · S/ ${precioNum.toFixed(2)}</td>
+            <td>
+                <select onchange="cambiarEstadoCliente(${cliente.id}, this.value)">
+                    ${['Pendiente', 'Confirmada', 'Atendida', 'Cancelada'].map(est =>
+                        `<option value="${est}" ${(cliente.estado || 'Pendiente') === est ? 'selected' : ''}>${est}</option>`
+                    ).join('')}
+                </select>
+            </td>
+            <td>${escaparHTML(cliente.notas || '-')}${ultimoTxt}</td>
+            <td>
+                <div class="acciones">
+                    <a class="btn-whatsapp" href="${waLink}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                    <button
+                        type="button"
+                        class="btn-ia"
+                        ${estaGenerando ? 'disabled' : ''}
+                        onclick="redactarConIA(${cliente.id})"
+                    >${estaGenerando ? 'Redactando...' : 'Redactar con IA'}</button>
+                    <button type="button" class="btn-editar" onclick="editarCliente(${cliente.id})">Editar</button>
+                    <button type="button" class="btn-eliminar" onclick="eliminarCliente(${cliente.id})">Eliminar</button>
+                </div>
+            </td>
+        `;
+        listaClientes.appendChild(fila);
+    });
+}
+
+async function cambiarEstadoCliente(id, nuevoEstado) {
+    try {
+        if (backendDisponible) {
+            const actualizado = await actualizarClienteAPI(id, { estado: nuevoEstado });
+            clientes = clientes.map(c => c.id === id ? actualizado : c);
+        } else {
+            clientes = clientes.map(c => c.id === id ? { ...c, estado: nuevoEstado } : c);
+        }
+        guardarDatosLocal();
+        renderizarClientes(buscador.value);
+    } catch (err) {
+        alert(err.message);
+        await cargarClientes();
+    }
+}
+
+function cerrarModalIA() {
+    if (!modalIA) return;
+    modalIA.style.display = 'none';
+    clienteModalActual = null;
+    if (iaEstado) iaEstado.textContent = '';
+}
+
+async function solicitarBorradorIA() {
+    if (!clienteModalActual) return;
+
+    const contexto = (iaContexto?.value || '').trim()
+        || `Confirmar cita para ${clienteModalActual.nombre}. Servicio: ${clienteModalActual.servicio || 'general'}. Notas: ${clienteModalActual.notas || 'ninguna'}.`;
+
+    if (btnGenerarIA) btnGenerarIA.disabled = true;
+    if (iaEstado) iaEstado.textContent = 'Consultando Gemini...';
+
+    try {
+        const res = await fetch(API_IA_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                mensaje: contexto,
+                cliente: {
+                    nombre: clienteModalActual.nombre,
+                    telefono: clienteModalActual.telefono,
+                    servicio: clienteModalActual.servicio || '',
+                    fechaCita: clienteModalActual.fechaCita || '',
+                    horaCita: clienteModalActual.horaCita || '',
+                    estado: clienteModalActual.estado || 'Pendiente',
+                    notas: clienteModalActual.notas || ''
+                }
+            })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.error || data.detalle || 'Error al generar mensaje.');
+        }
+
+        if (iaMensaje) iaMensaje.value = data.respuesta || '';
+        if (iaEstado) iaEstado.textContent = 'Listo para editar o enviar.';
+    } catch (err) {
+        console.error(err);
+        if (iaEstado) iaEstado.textContent = err.message || 'Error de conexión con el backend.';
+    } finally {
+        if (btnGenerarIA) btnGenerarIA.disabled = false;
+    }
+}
+
+async function redactarConIA(id) {
+    const cliente = clientes.find(c => c.id === id);
+    if (!cliente || redactandoId !== null || !modalIA) return;
+
+    clienteModalActual = cliente;
+    redactandoId = id;
+    renderizarClientes(buscador.value);
+
+    const detalleCita = [cliente.servicio, cliente.fechaCita, cliente.horaCita].filter(Boolean).join(' · ');
+    if (modalIACliente) {
+        modalIACliente.textContent = `${cliente.nombre} · ${cliente.telefono}${detalleCita ? ` · ${detalleCita}` : ''}`;
+    }
+    if (iaContexto) {
+        iaContexto.value = `Confirmar cita de ${cliente.servicio || 'peluquería'}${cliente.fechaCita ? ` para ${cliente.fechaCita}` : ''}${cliente.horaCita ? ` a las ${cliente.horaCita}` : ''}.`;
+    }
+    if (iaMensaje) iaMensaje.value = cliente.ultimoMensaje || '';
+    modalIA.style.display = 'flex';
+
+    try {
+        await solicitarBorradorIA();
+    } finally {
+        redactandoId = null;
+        renderizarClientes(buscador.value);
+    }
+}
+
+// Eventos del formulario (CRUD)
+form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const payload = leerFormularioCliente();
+    if (!payload.nombre || !payload.telefono) return;
+
+    submitBtn.disabled = true;
+
+    try {
+        if (editandoId !== null) {
+            if (backendDisponible) {
+                const actualizado = await actualizarClienteAPI(editandoId, payload);
+                clientes = clientes.map(c => c.id === editandoId ? actualizado : c);
+            } else {
+                clientes = clientes.map(c => c.id === editandoId ? { ...c, ...payload } : c);
+            }
+            guardarDatosLocal();
+            renderizarClientes(buscador.value);
+            limpiarEdicion();
+            return;
+        }
+
+        if (backendDisponible) {
+            const creado = await crearClienteAPI(payload);
+            clientes.unshift(creado);
+        } else {
+            clientes.push({ id: Date.now(), ...payload, ultimoMensaje: '' });
+        }
+        guardarDatosLocal();
+        renderizarClientes(buscador.value);
+        limpiarEdicion();
+    } catch (err) {
+        alert(err.message);
+    } finally {
+        submitBtn.disabled = false;
+    }
+});
+
+function editarCliente(id) {
+    const cliente = clientes.find(c => c.id === id);
+    if (!cliente) return;
+
+    document.getElementById('nombre').value = cliente.nombre;
+    document.getElementById('telefono').value = cliente.telefono;
+    if (document.getElementById('servicio')) document.getElementById('servicio').value = cliente.servicio || '';
+    if (document.getElementById('fecha-cita')) document.getElementById('fecha-cita').value = cliente.fechaCita || '';
+    if (document.getElementById('hora-cita')) document.getElementById('hora-cita').value = cliente.horaCita || '';
+    if (document.getElementById('precio')) document.getElementById('precio').value = cliente.precio || '';
+    if (document.getElementById('estado')) document.getElementById('estado').value = cliente.estado || 'Pendiente';
+    if (document.getElementById('notas')) document.getElementById('notas').value = cliente.notas || '';
+
+    editandoId = id;
+    submitBtn.textContent = 'Guardar Cambios';
+    btnCancelar.style.display = 'inline-block';
+}
+
+async function eliminarCliente(id) {
+    try {
+        if (backendDisponible) {
+            await eliminarClienteAPI(id);
+        }
+        if (editandoId === id) limpiarEdicion();
+        clientes = clientes.filter(c => c.id !== id);
+        guardarDatosLocal();
+        renderizarClientes(buscador.value);
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+// Eventos del modal IA
+btnGenerarIA?.addEventListener('click', solicitarBorradorIA);
+btnCerrarIA?.addEventListener('click', cerrarModalIA);
+
+let copiaTimer = null;
+
+btnCopiarIA?.addEventListener('click', async () => {
+    const texto = (iaMensaje?.value || '').trim();
+    if (!texto) return;
+
+    try {
+        await navigator.clipboard.writeText(texto);
+        if (iaEstado) iaEstado.textContent = 'Copiado al portapapeles.';
+        btnCopiarIA.textContent = '¡Copiado!';
+        clearTimeout(copiaTimer);
+        copiaTimer = setTimeout(() => {
+            btnCopiarIA.textContent = 'Copiar';
+        }, 1500);
+    } catch {
+        if (iaEstado) iaEstado.textContent = 'No se pudo copiar automáticamente.';
+    }
+});
+
+btnEnviarWAIA?.addEventListener('click', async () => {
+    if (!clienteModalActual) return;
+    const texto = (iaMensaje?.value || '').trim();
+    if (!texto) {
+        if (iaEstado) iaEstado.textContent = 'Primero genera o escribe un mensaje.';
+        return;
+    }
+
+    if (backendDisponible) {
+        try {
+            const actualizado = await actualizarClienteAPI(clienteModalActual.id, {
+                ultimoMensaje: texto
+            });
+            clientes = clientes.map(c => c.id === actualizado.id ? actualizado : c);
+            guardarDatosLocal();
+            renderizarClientes(buscador.value);
+        } catch (err) {
+            console.warn('No se pudo guardar ultimoMensaje en SQLite:', err.message);
+        }
+    }
+
+    const waUrl = armarLinkWhatsApp(clienteModalActual, texto);
+    const ventana = window.open(waUrl, '_blank', 'noopener,noreferrer');
+    if (!ventana) window.location.href = waUrl;
+});
+
+modalIA?.addEventListener('click', (e) => {
+    if (e.target === modalIA) cerrarModalIA();
+});
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modalIA?.style.display === 'flex') {
+        cerrarModalIA();
+    }
+});
+
+buscador.addEventListener('input', (e) => {
+    renderizarClientes(e.target.value);
+});
+
+cargarClientes();

@@ -5,6 +5,7 @@ const API_CLIENTES_URL = `${API_BASE}/api/clientes`;
 const form = document.getElementById('form-cliente');
 const listaClientes = document.getElementById('lista-clientes');
 const buscador = document.getElementById('buscador');
+const filtroEstado = document.getElementById('filtro-estado');
 const submitBtn = form.querySelector('button[type="submit"]');
 
 let clientes = JSON.parse(localStorage.getItem('clientes')) || [];
@@ -13,13 +14,19 @@ let redactandoId = null;
 let clienteModalActual = null;
 let backendDisponible = true;
 
-// Botón cancelar edición (se crea una sola vez)
+// Agrupar botones de envío y cancelar edición en una misma celda
+const formActions = document.createElement('div');
+formActions.className = 'form-actions';
+
 const btnCancelar = document.createElement('button');
 btnCancelar.type = 'button';
 btnCancelar.textContent = 'Cancelar';
 btnCancelar.className = 'btn-cancelar';
 btnCancelar.style.display = 'none';
-form.appendChild(btnCancelar);
+
+submitBtn.parentNode.insertBefore(formActions, submitBtn);
+formActions.appendChild(submitBtn);
+formActions.appendChild(btnCancelar);
 
 // Referencias del modal IA
 const modalIA = document.getElementById('modal-ia');
@@ -42,6 +49,23 @@ function normalizarTelefonoPE(telefono) {
         numero = '51' + numero;
     }
     return numero;
+}
+
+function obtenerHoyLocalISO() {
+    const ahora = new Date();
+    const y = ahora.getFullYear();
+    const m = String(ahora.getMonth() + 1).padStart(2, '0');
+    const d = String(ahora.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function normalizarFechaISO(valor) {
+    const txt = String(valor || '').trim();
+    if (!txt) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(txt)) return txt.slice(0, 10);
+    const match = txt.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (match) return `${match[3]}-${match[2]}-${match[1]}`;
+    return txt;
 }
 
 function armarLinkWhatsApp(cliente, mensajePersonalizado = '') {
@@ -88,6 +112,33 @@ function leerFormularioCliente() {
     };
 }
 
+function actualizarResumen(lista) {
+    const hoyISO = obtenerHoyLocalISO();
+    const citasHoy = lista.filter(c => normalizarFechaISO(c.fechaCita || c.fecha) === hoyISO).length;
+    const pendientes = lista.filter(c => (c.estado || 'Pendiente') === 'Pendiente').length;
+    const ingresos = lista
+        .filter(c => c.estado !== 'Cancelada')
+        .reduce((acc, c) => acc + (Number(c.precio) || 0), 0);
+
+    const elHoy = document.getElementById('stat-hoy');
+    const elIngresos = document.getElementById('stat-ingresos');
+    const elPendientes = document.getElementById('stat-pendientes');
+
+    if (elHoy) elHoy.textContent = String(citasHoy);
+    if (elIngresos) elIngresos.textContent = `S/ ${ingresos.toFixed(2)}`;
+    if (elPendientes) elPendientes.textContent = String(pendientes);
+}
+
+function claseEstado(estado) {
+    const mapa = {
+        Pendiente: 'badge-pendiente',
+        Confirmada: 'badge-confirmada',
+        Atendida: 'badge-confirmada',
+        Cancelada: 'badge-cancelada'
+    };
+    return mapa[estado] || 'badge-pendiente';
+}
+
 async function cargarClientes() {
     try {
         const res = await fetch(API_CLIENTES_URL);
@@ -100,7 +151,7 @@ async function cargarClientes() {
         backendDisponible = false;
         clientes = JSON.parse(localStorage.getItem('clientes')) || [];
     }
-    renderizarClientes(buscador.value);
+    renderizarClientes(buscador?.value || '');
 }
 
 async function crearClienteAPI(payload) {
@@ -139,14 +190,21 @@ async function eliminarClienteAPI(id) {
 
 function renderizarClientes(filtro = '') {
     listaClientes.innerHTML = '';
+    actualizarResumen(clientes);
 
     const texto = String(filtro || '').trim().toLowerCase();
-    const filtrados = clientes.filter(c =>
-        c.nombre.toLowerCase().includes(texto) ||
-        String(c.telefono).includes(texto) ||
-        String(c.servicio || '').toLowerCase().includes(texto) ||
-        String(c.estado || '').toLowerCase().includes(texto)
-    );
+    const estadoSel = filtroEstado?.value || 'ALL';
+
+    const filtrados = clientes.filter(c => {
+        const estadoActual = c.estado || 'Pendiente';
+        const matchEstado = estadoSel === 'ALL' || estadoActual === estadoSel;
+        const matchTexto = !texto ||
+            String(c.nombre || '').toLowerCase().includes(texto) ||
+            String(c.telefono || '').includes(texto) ||
+            String(c.servicio || '').toLowerCase().includes(texto) ||
+            estadoActual.toLowerCase().includes(texto);
+        return matchEstado && matchTexto;
+    });
 
     filtrados.forEach((cliente) => {
         const fila = document.createElement('tr');
@@ -154,6 +212,7 @@ function renderizarClientes(filtro = '') {
         const estaGenerando = redactandoId === cliente.id;
         const citaTxt = [cliente.fechaCita, cliente.horaCita].filter(Boolean).join(' ') || '-';
         const precioNum = Number(cliente.precio) || 0;
+        const estadoActual = cliente.estado || 'Pendiente';
         const ultimoTxt = cliente.ultimoMensaje
             ? `<small style="display:block;color:#6b7280;margin-top:4px;">Último WA: ${escaparHTML(String(cliente.ultimoMensaje).slice(0, 70))}</small>`
             : '';
@@ -163,9 +222,10 @@ function renderizarClientes(filtro = '') {
             <td>${escaparHTML(citaTxt)}</td>
             <td>${escaparHTML(cliente.servicio || '-')} · S/ ${precioNum.toFixed(2)}</td>
             <td>
+                <span class="badge-estado ${claseEstado(estadoActual)}">${escaparHTML(estadoActual)}</span><br>
                 <select onchange="cambiarEstadoCliente(${cliente.id}, this.value)">
                     ${['Pendiente', 'Confirmada', 'Atendida', 'Cancelada'].map(est =>
-                        `<option value="${est}" ${(cliente.estado || 'Pendiente') === est ? 'selected' : ''}>${est}</option>`
+                        `<option value="${est}" ${estadoActual === est ? 'selected' : ''}>${est}</option>`
                     ).join('')}
                 </select>
             </td>
@@ -197,7 +257,7 @@ async function cambiarEstadoCliente(id, nuevoEstado) {
             clientes = clientes.map(c => c.id === id ? { ...c, estado: nuevoEstado } : c);
         }
         guardarDatosLocal();
-        renderizarClientes(buscador.value);
+        renderizarClientes(buscador?.value || '');
     } catch (err) {
         alert(err.message);
         await cargarClientes();
@@ -259,7 +319,7 @@ async function redactarConIA(id) {
 
     clienteModalActual = cliente;
     redactandoId = id;
-    renderizarClientes(buscador.value);
+    renderizarClientes(buscador?.value || '');
 
     const detalleCita = [cliente.servicio, cliente.fechaCita, cliente.horaCita].filter(Boolean).join(' · ');
     if (modalIACliente) {
@@ -275,7 +335,7 @@ async function redactarConIA(id) {
         await solicitarBorradorIA();
     } finally {
         redactandoId = null;
-        renderizarClientes(buscador.value);
+        renderizarClientes(buscador?.value || '');
     }
 }
 
@@ -297,7 +357,7 @@ form.addEventListener('submit', async (e) => {
                 clientes = clientes.map(c => c.id === editandoId ? { ...c, ...payload } : c);
             }
             guardarDatosLocal();
-            renderizarClientes(buscador.value);
+            renderizarClientes(buscador?.value || '');
             limpiarEdicion();
             return;
         }
@@ -309,7 +369,7 @@ form.addEventListener('submit', async (e) => {
             clientes.push({ id: Date.now(), ...payload, ultimoMensaje: '' });
         }
         guardarDatosLocal();
-        renderizarClientes(buscador.value);
+        renderizarClientes(buscador?.value || '');
         limpiarEdicion();
     } catch (err) {
         alert(err.message);
@@ -344,7 +404,7 @@ async function eliminarCliente(id) {
         if (editandoId === id) limpiarEdicion();
         clientes = clientes.filter(c => c.id !== id);
         guardarDatosLocal();
-        renderizarClientes(buscador.value);
+        renderizarClientes(buscador?.value || '');
     } catch (err) {
         alert(err.message);
     }
@@ -388,7 +448,7 @@ btnEnviarWAIA?.addEventListener('click', async () => {
             });
             clientes = clientes.map(c => c.id === actualizado.id ? actualizado : c);
             guardarDatosLocal();
-            renderizarClientes(buscador.value);
+            renderizarClientes(buscador?.value || '');
         } catch (err) {
             console.warn('No se pudo guardar ultimoMensaje en SQLite:', err.message);
         }
@@ -409,8 +469,12 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
-buscador.addEventListener('input', (e) => {
+buscador?.addEventListener('input', (e) => {
     renderizarClientes(e.target.value);
+});
+
+filtroEstado?.addEventListener('change', () => {
+    renderizarClientes(buscador?.value || '');
 });
 
 cargarClientes();

@@ -8,7 +8,43 @@
 </head>
 <body>
     <div class="container">
-        <h1>💈 Mi Peluquería - Registro de Clientes</h1>
+        <!-- Header con logo SVG -->
+        <header class="brand-header">
+            <svg class="brand-logo" viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">
+                <defs>
+                    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#f59e0b" />
+                        <stop offset="100%" stop-color="#b45309" />
+                    </linearGradient>
+                </defs>
+                <circle cx="32" cy="32" r="30" fill="#111827" stroke="url(#goldGrad)" stroke-width="2.5" />
+                <path d="M22 43 L42 21 M22 21 L42 43" stroke="#f8fafc" stroke-width="3.2" stroke-linecap="round" />
+                <circle cx="20" cy="45" r="4.5" fill="none" stroke="url(#goldGrad)" stroke-width="2.5" />
+                <circle cx="20" cy="19" r="4.5" fill="none" stroke="url(#goldGrad)" stroke-width="2.5" />
+                <rect x="46" y="18" width="5" height="28" rx="2.5" fill="#e5e7eb" />
+                <path d="M46 23 L51 20 M46 30 L51 27 M46 37 L51 34" stroke="#ef4444" stroke-width="2" />
+            </svg>
+            <div>
+                <h1>Mi Peluquería</h1>
+                <p class="brand-subtitle">Registro de Clientes &amp; Citas</p>
+            </div>
+        </header>
+
+        <!-- Resumen rápido -->
+        <section class="stats-grid" aria-label="Resumen de citas">
+            <div class="stat-card">
+                <span class="stat-label">Citas hoy</span>
+                <strong id="stat-hoy" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Ingresos (S/)</span>
+                <strong id="stat-ingresos" class="stat-value">S/ 0.00</strong>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Pendientes</span>
+                <strong id="stat-pendientes" class="stat-value">0</strong>
+            </div>
+        </section>
 
         <!-- Formulario de registro ampliado -->
         <form id="form-cliente">
@@ -28,23 +64,34 @@
             <button type="submit">Registrar Cliente</button>
         </form>
 
-        <!-- Buscador -->
-        <input type="text" id="buscador" placeholder="🔍 Buscar cliente por nombre...">
+        <!-- Buscador + filtro de estado (un solo buscador con id="buscador") -->
+        <div class="toolbar-filtros">
+            <input id="buscador" type="text" placeholder="🔍 Buscar cliente por nombre..." />
+            <select id="filtro-estado" aria-label="Filtrar por estado">
+                <option value="ALL">Todos los estados</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="Confirmada">Confirmada</option>
+                <option value="Atendida">Atendida</option>
+                <option value="Cancelada">Cancelada</option>
+            </select>
+        </div>
 
-        <!-- Tabla de clientes y citas -->
-        <table>
-            <thead>
-                <tr>
-                    <th>Cliente</th>
-                    <th>Cita</th>
-                    <th>Servicio / Precio</th>
-                    <th>Estado</th>
-                    <th>Notas / Último envío</th>
-                    <th>Acciones</th>
-                </tr>
-            </thead>
-            <tbody id="lista-clientes"></tbody>
-        </table>
+        <!-- Tabla de clientes y citas con scroll horizontal -->
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Cliente</th>
+                        <th>Cita</th>
+                        <th>Servicio / Precio</th>
+                        <th>Estado</th>
+                        <th>Notas / Último envío</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="lista-clientes"></tbody>
+            </table>
+        </div>
     </div>
 
     <!-- Modal IA (solo uno) -->

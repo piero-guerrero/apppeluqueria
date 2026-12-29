@@ -6,6 +6,8 @@ const form = document.getElementById('form-cliente');
 const listaClientes = document.getElementById('lista-clientes');
 const buscador = document.getElementById('buscador');
 const filtroEstado = document.getElementById('filtro-estado');
+const btnExportarCSV = document.getElementById('btn-exportar-csv');
+const btnTema = document.getElementById('btn-tema');
 const submitBtn = form.querySelector('button[type="submit"]');
 
 let clientes = JSON.parse(localStorage.getItem('clientes')) || [];
@@ -38,6 +40,30 @@ const btnGenerarIA = document.getElementById('btn-generar-ia');
 const btnCopiarIA = document.getElementById('btn-copiar-ia');
 const btnEnviarWAIA = document.getElementById('btn-enviar-wa-ia');
 const btnCerrarIA = document.getElementById('btn-cerrar-ia');
+
+function mostrarToast(mensaje, tipo = 'ok') {
+    const cont = document.getElementById('toast-container');
+    if (!cont) return;
+    const el = document.createElement('div');
+    el.className = `toast ${tipo}`;
+    el.textContent = mensaje;
+    cont.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+}
+
+function aplicarTema(oscuro) {
+    document.body.classList.toggle('dark', oscuro);
+    if (btnTema) btnTema.textContent = oscuro ? 'Modo claro' : 'Modo oscuro';
+    localStorage.setItem('temaOscuro', oscuro ? '1' : '0');
+}
+
+aplicarTema(localStorage.getItem('temaOscuro') === '1');
+
+btnTema?.addEventListener('click', () => {
+    const esOscuro = !document.body.classList.contains('dark');
+    aplicarTema(esOscuro);
+    mostrarToast(esOscuro ? 'Modo oscuro activado' : 'Modo claro activado', 'ok');
+});
 
 function guardarDatosLocal() {
     localStorage.setItem('clientes', JSON.stringify(clientes));
@@ -258,8 +284,9 @@ async function cambiarEstadoCliente(id, nuevoEstado) {
         }
         guardarDatosLocal();
         renderizarClientes(buscador?.value || '');
+        mostrarToast(`Estado actualizado a ${nuevoEstado}`, 'ok');
     } catch (err) {
-        alert(err.message);
+        mostrarToast(err.message, 'error');
         await cargarClientes();
     }
 }
@@ -359,6 +386,7 @@ form.addEventListener('submit', async (e) => {
             guardarDatosLocal();
             renderizarClientes(buscador?.value || '');
             limpiarEdicion();
+            mostrarToast('Cambios guardados', 'ok');
             return;
         }
 
@@ -371,8 +399,9 @@ form.addEventListener('submit', async (e) => {
         guardarDatosLocal();
         renderizarClientes(buscador?.value || '');
         limpiarEdicion();
+        mostrarToast('Cliente registrado', 'ok');
     } catch (err) {
-        alert(err.message);
+        mostrarToast(err.message, 'error');
     } finally {
         submitBtn.disabled = false;
     }
@@ -405,8 +434,9 @@ async function eliminarCliente(id) {
         clientes = clientes.filter(c => c.id !== id);
         guardarDatosLocal();
         renderizarClientes(buscador?.value || '');
+        mostrarToast('Cliente eliminado', 'ok');
     } catch (err) {
-        alert(err.message);
+        mostrarToast(err.message, 'error');
     }
 }
 
@@ -423,6 +453,7 @@ btnCopiarIA?.addEventListener('click', async () => {
     try {
         await navigator.clipboard.writeText(texto);
         if (iaEstado) iaEstado.textContent = 'Copiado al portapapeles.';
+        mostrarToast('Mensaje copiado', 'ok');
         btnCopiarIA.textContent = '¡Copiado!';
         clearTimeout(copiaTimer);
         copiaTimer = setTimeout(() => {
@@ -430,6 +461,7 @@ btnCopiarIA?.addEventListener('click', async () => {
         }, 1500);
     } catch {
         if (iaEstado) iaEstado.textContent = 'No se pudo copiar automáticamente.';
+        mostrarToast('No se pudo copiar automáticamente', 'error');
     }
 });
 
@@ -475,6 +507,67 @@ buscador?.addEventListener('input', (e) => {
 
 filtroEstado?.addEventListener('change', () => {
     renderizarClientes(buscador?.value || '');
+});
+
+// Autocompletar precio desde datalist (sin importar mayúsculas/minúsculas)
+const inputServicio = document.getElementById('servicio');
+const inputPrecio = document.getElementById('precio');
+
+inputServicio?.addEventListener('change', () => {
+    const valor = inputServicio.value.trim().toLowerCase();
+    const opcion = Array.from(document.querySelectorAll('#lista-servicios option'))
+        .find(opt => opt.value.trim().toLowerCase() === valor);
+    if (opcion && inputPrecio) {
+        inputPrecio.value = opcion.dataset.precio;
+    }
+});
+
+// Exportar clientes a CSV
+btnExportarCSV?.addEventListener('click', () => {
+    if (!Array.isArray(clientes) || clientes.length === 0) {
+        mostrarToast('No hay clientes para exportar', 'error');
+        return;
+    }
+
+    const cabecera = [
+        'ID',
+        'Nombre',
+        'Telefono',
+        'Servicio',
+        'FechaCita',
+        'HoraCita',
+        'Precio',
+        'Estado',
+        'Notas',
+        'UltimoMensaje'
+    ];
+
+    const filas = clientes.map((c) => [
+        c.id ?? '',
+        c.nombre ?? '',
+        c.telefono ?? '',
+        c.servicio ?? '',
+        c.fechaCita ?? '',
+        c.horaCita ?? '',
+        Number(c.precio) || 0,
+        c.estado ?? 'Pendiente',
+        c.notas ?? '',
+        c.ultimoMensaje ?? ''
+    ].map((val) => `"${String(val).replace(/"/g, '""')}"`).join(','));
+
+    const csv = '\uFEFF' + [cabecera.join(','), ...filas].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = `clientes-peluqueria-${obtenerHoyLocalISO()}.csv`;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    URL.revokeObjectURL(url);
+
+    mostrarToast('CSV exportado correctamente', 'ok');
 });
 
 cargarClientes();

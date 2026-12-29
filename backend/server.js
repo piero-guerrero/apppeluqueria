@@ -9,6 +9,8 @@ const PORT = process.env.PORT || 3001;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
+const ESTADOS_VALIDOS = new Set(['Pendiente', 'Confirmada', 'Atendida', 'Cancelada']);
+
 app.use(cors());
 app.use(express.json());
 
@@ -35,6 +37,43 @@ function normalizarFila(row) {
         ultimoMensaje: row.ultimo_mensaje || '',
         actualizadoEn: row.actualizado_en
     };
+}
+
+function validarClientePayload(body = {}, { parcial = false } = {}) {
+    const errores = [];
+
+    if (!parcial || Object.prototype.hasOwnProperty.call(body, 'nombre')) {
+        if (typeof body.nombre !== 'string' || !body.nombre.trim()) {
+            errores.push('El nombre es obligatorio.');
+        }
+    }
+
+    if (!parcial || Object.prototype.hasOwnProperty.call(body, 'telefono')) {
+        const digits = String(body.telefono ?? '').replace(/\D/g, '');
+        if (digits.length < 6) {
+            errores.push('El teléfono debe tener al menos 6 dígitos.');
+        }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, 'precio')) {
+        const precioNum = Number(body.precio);
+        if (!Number.isFinite(precioNum) || precioNum < 0) {
+            errores.push('El precio debe ser un número mayor o igual a 0.');
+        }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, 'estado')) {
+        if (!ESTADOS_VALIDOS.has(String(body.estado || '').trim())) {
+            errores.push('Estado no válido.');
+        }
+    }
+
+    return errores;
+}
+
+function parsearIdValido(rawId) {
+    const id = Number(rawId);
+    return Number.isInteger(id) && id > 0 ? id : null;
 }
 
 app.get('/health', (req, res) => {
@@ -73,6 +112,12 @@ app.get('/api/clientes', (req, res) => {
 
 app.post('/api/clientes', (req, res) => {
     try {
+        const body = req.body || {};
+        const errores = validarClientePayload(body);
+        if (errores.length) {
+            return res.status(400).json({ error: errores.join(' ') });
+        }
+
         const {
             nombre,
             telefono,
@@ -83,11 +128,7 @@ app.post('/api/clientes', (req, res) => {
             estado = 'Pendiente',
             notas = '',
             ultimoMensaje = ''
-        } = req.body || {};
-
-        if (!String(nombre || '').trim() || !String(telefono || '').trim()) {
-            return res.status(400).json({ error: 'Nombre y teléfono son obligatorios.' });
-        }
+        } = body;
 
         const info = db.prepare(`
             INSERT INTO clientes (nombre, telefono, servicio, fecha_cita, hora_cita, precio, estado, notas, ultimo_mensaje)
@@ -114,17 +155,26 @@ app.post('/api/clientes', (req, res) => {
 
 app.put('/api/clientes/:id', (req, res) => {
     try {
-        const id = Number(req.params.id);
+        const id = parsearIdValido(req.params.id);
+        if (!id) {
+            return res.status(400).json({ error: 'ID de cliente no válido.' });
+        }
+
+        const body = req.body || {};
+        const errores = validarClientePayload(body, { parcial: true });
+        if (errores.length) {
+            return res.status(400).json({ error: errores.join(' ') });
+        }
+
         const actual = db.prepare('SELECT * FROM clientes WHERE id = ?').get(id);
         if (!actual) return res.status(404).json({ error: 'Cliente no encontrado.' });
 
-        const body = req.body || {};
         const nombre = body.nombre !== undefined ? String(body.nombre).trim() : actual.nombre;
         const telefono = body.telefono !== undefined ? String(body.telefono).trim() : actual.telefono;
         const servicio = body.servicio !== undefined ? String(body.servicio).trim() : actual.servicio;
         const fechaCita = body.fechaCita !== undefined ? String(body.fechaCita).trim() : actual.fecha_cita;
         const horaCita = body.horaCita !== undefined ? String(body.horaCita).trim() : actual.hora_cita;
-        const precio = body.precio !== undefined ? (Number(body.precio) || 0) : actual.precio;
+        const precio = body.precio !== undefined ? Number(body.precio) : actual.precio;
         const estado = body.estado !== undefined ? String(body.estado).trim() : actual.estado;
         const notas = body.notas !== undefined ? String(body.notas).trim() : actual.notas;
         const ultimoMensaje = body.ultimoMensaje !== undefined ? String(body.ultimoMensaje).trim() : actual.ultimo_mensaje;
@@ -146,7 +196,11 @@ app.put('/api/clientes/:id', (req, res) => {
 
 app.delete('/api/clientes/:id', (req, res) => {
     try {
-        const id = Number(req.params.id);
+        const id = parsearIdValido(req.params.id);
+        if (!id) {
+            return res.status(400).json({ error: 'ID de cliente no válido.' });
+        }
+
         const info = db.prepare('DELETE FROM clientes WHERE id = ?').run(id);
         if (info.changes === 0) return res.status(404).json({ error: 'Cliente no encontrado.' });
         res.json({ ok: true });

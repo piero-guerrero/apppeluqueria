@@ -8,7 +8,7 @@
 </head>
 <body>
     <div class="container">
-        <!-- Header con logo SVG -->
+        <!-- Header con logo SVG y botón de tema -->
         <header class="brand-header">
             <svg class="brand-logo" viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">
                 <defs>
@@ -28,6 +28,7 @@
                 <h1>Mi Peluquería</h1>
                 <p class="brand-subtitle">Registro de Clientes &amp; Citas</p>
             </div>
+            <button type="button" id="btn-tema" class="btn-secundario" style="margin-left:auto;">Modo oscuro</button>
         </header>
 
         <!-- Resumen rápido -->
@@ -50,7 +51,13 @@
         <form id="form-cliente">
             <input id="nombre" type="text" placeholder="Nombre del cliente" required />
             <input id="telefono" type="tel" placeholder="Teléfono / WhatsApp" required />
-            <input id="servicio" type="text" placeholder="Servicio (ej. Taper fade, Barba)" />
+            <input id="servicio" type="text" placeholder="Servicio (ej. Taper fade, Barba)" list="lista-servicios" />
+            <datalist id="lista-servicios">
+                <option value="Corte clásico" data-precio="20"></option>
+                <option value="Taper fade" data-precio="25"></option>
+                <option value="Barba" data-precio="15"></option>
+                <option value="Corte + Barba" data-precio="35"></option>
+            </datalist>
             <input id="fecha-cita" type="date" />
             <input id="hora-cita" type="time" />
             <input id="precio" type="number" step="0.5" min="0" placeholder="Precio (S/)" />
@@ -64,7 +71,7 @@
             <button type="submit">Registrar Cliente</button>
         </form>
 
-        <!-- Buscador + filtro de estado (un solo buscador con id="buscador") -->
+        <!-- Buscador + filtro de estado + exportar CSV -->
         <div class="toolbar-filtros">
             <input id="buscador" type="text" placeholder="🔍 Buscar cliente por nombre..." />
             <select id="filtro-estado" aria-label="Filtrar por estado">
@@ -74,6 +81,7 @@
                 <option value="Atendida">Atendida</option>
                 <option value="Cancelada">Cancelada</option>
             </select>
+            <button type="button" id="btn-exportar-csv" class="btn-secundario">Exportar CSV</button>
         </div>
 
         <!-- Tabla de clientes y citas con scroll horizontal -->
@@ -94,7 +102,7 @@
         </div>
     </div>
 
-    <!-- Modal IA (solo uno) -->
+    <!-- Modal IA -->
     <div id="modal-ia" class="modal-backdrop" style="display: none;">
         <div class="modal-box">
             <h3>Redactar mensaje con IA</h3>
@@ -119,6 +127,7 @@
         </div>
     </div>
 
+    <div id="toast-container" class="toast-container"></div>
     <script src="app.js"></script>
 </body>
 </html>

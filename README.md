@@ -17,3 +17,11 @@ Aplicación web para administrar citas, ingresos, estados y mensajes de WhatsApp
 ## Capturas
 ![Vista principal](docs/inicio.png)
 ![Redacción con IA](docs/modal-ia.png)
+
+## Cómo ejecutarlo
+
+1. **Variables de entorno (IA)**
+   Crea un archivo `.env` en `backend/` (puedes basarte en `.env.example`) y configura tu clave:
+   ```env
+   GEMINI_API_KEY=tu_clave_de_gemini
+   PORT=3001

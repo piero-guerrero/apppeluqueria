@@ -13,3 +13,7 @@ Aplicación web para administrar citas, ingresos, estados y mensajes de WhatsApp
    - Configura tu variable de entorno de Gemini en un archivo `.env` (no incluido en el repo).
 2. Frontend:
    - Sirve `frontend/index.html` con Live Server o un servidor estático local.
+
+## Capturas
+![Vista principal](docs/inicio.png)
+![Redacción con IA](docs/modal-ia.png)

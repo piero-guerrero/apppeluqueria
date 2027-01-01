@@ -1,4 +1,9 @@
-const API_BASE = 'http://localhost:3001';
+const PROD_API_BASE = 'https://TU-BACKEND.onrender.com';
+
+const API_BASE =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? 'http://localhost:3001'
+        : PROD_API_BASE;
 const API_IA_URL = `${API_BASE}/api/ia-cita`;
 const API_CLIENTES_URL = `${API_BASE}/api/clientes`;
 
@@ -16,7 +21,29 @@ let redactandoId = null;
 let clienteModalActual = null;
 let backendDisponible = true;
 
-// Agrupar botones de envío y cancelar edición en una misma celda
+function obtenerAdminToken() {
+    return sessionStorage.getItem('adminToken') || '';
+}
+
+function headersAdmin(conJson = false) {
+    const h = {};
+    if (conJson) h['Content-Type'] = 'application/json';
+    const token = obtenerAdminToken();
+    if (token) h['x-admin-token'] = token;
+    return h;
+}
+
+const headerEl = document.querySelector('.brand-header');
+if (headerEl && btnTema && !document.getElementById('link-web-publica')) {
+    const linkWeb = document.createElement('a');
+    linkWeb.id = 'link-web-publica';
+    linkWeb.href = 'index.html';
+    linkWeb.textContent = 'Ver web';
+    linkWeb.className = 'btn-secundario';
+    linkWeb.style.textDecoration = 'none';
+    headerEl.insertBefore(linkWeb, btnTema);
+}
+
 const formActions = document.createElement('div');
 formActions.className = 'form-actions';
 
@@ -30,7 +57,6 @@ submitBtn.parentNode.insertBefore(formActions, submitBtn);
 formActions.appendChild(submitBtn);
 formActions.appendChild(btnCancelar);
 
-// Referencias del modal IA
 const modalIA = document.getElementById('modal-ia');
 const modalIACliente = document.getElementById('modal-ia-cliente');
 const iaContexto = document.getElementById('ia-contexto');
@@ -101,7 +127,7 @@ function armarLinkWhatsApp(cliente, mensajePersonalizado = '') {
         : '';
     const servicioTxt = cliente.servicio ? ` (${cliente.servicio})` : '';
     const mensaje = mensajePersonalizado.trim()
-        || `Hola ${cliente.nombre}, te escribimos de la peluquería para confirmar tu cita${servicioTxt}${citaTxt}.`;
+        || `Hola ${cliente.nombre}, te escribimos de KingBarberShop para confirmar tu cita${servicioTxt}${citaTxt}.`;
 
     return `https://wa.me/${numero}?text=${encodeURIComponent(mensaje)}`;
 }
@@ -165,9 +191,24 @@ function claseEstado(estado) {
     return mapa[estado] || 'badge-pendiente';
 }
 
+async function pedirTokenSiRequiere() {
+    const ingresado = window.prompt('Clave de administrador (déjalo vacío si el backend no tiene ADMIN_TOKEN):');
+    if (ingresado && ingresado.trim()) {
+        sessionStorage.setItem('adminToken', ingresado.trim());
+        return true;
+    }
+    return false;
+}
+
 async function cargarClientes() {
     try {
-        const res = await fetch(API_CLIENTES_URL);
+        let res = await fetch(API_CLIENTES_URL, { headers: headersAdmin(false) });
+        if (res.status === 401) {
+            const reintento = await pedirTokenSiRequiere();
+            if (reintento) {
+                res = await fetch(API_CLIENTES_URL, { headers: headersAdmin(false) });
+            }
+        }
         if (!res.ok) throw new Error('Error al cargar clientes desde SQLite');
         clientes = await res.json();
         backendDisponible = true;
@@ -183,7 +224,7 @@ async function cargarClientes() {
 async function crearClienteAPI(payload) {
     const res = await fetch(API_CLIENTES_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headersAdmin(true),
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
@@ -196,7 +237,7 @@ async function crearClienteAPI(payload) {
 async function actualizarClienteAPI(id, payload) {
     const res = await fetch(`${API_CLIENTES_URL}/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headersAdmin(true),
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
@@ -207,7 +248,10 @@ async function actualizarClienteAPI(id, payload) {
 }
 
 async function eliminarClienteAPI(id) {
-    const res = await fetch(`${API_CLIENTES_URL}/${id}`, { method: 'DELETE' });
+    const res = await fetch(`${API_CLIENTES_URL}/${id}`, {
+        method: 'DELETE',
+        headers: headersAdmin(false)
+    });
     if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'No se pudo eliminar el cliente en SQLite');
@@ -310,7 +354,7 @@ async function solicitarBorradorIA() {
     try {
         const res = await fetch(API_IA_URL, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: headersAdmin(true),
             body: JSON.stringify({
                 mensaje: contexto,
                 cliente: {
@@ -366,7 +410,6 @@ async function redactarConIA(id) {
     }
 }
 
-// Eventos del formulario (CRUD)
 form.addEventListener('submit', async (e) => {
     e.preventDefault();
 
@@ -440,7 +483,6 @@ async function eliminarCliente(id) {
     }
 }
 
-// Eventos del modal IA
 btnGenerarIA?.addEventListener('click', solicitarBorradorIA);
 btnCerrarIA?.addEventListener('click', cerrarModalIA);
 
@@ -509,7 +551,6 @@ filtroEstado?.addEventListener('change', () => {
     renderizarClientes(buscador?.value || '');
 });
 
-// Autocompletar precio desde datalist (sin importar mayúsculas/minúsculas)
 const inputServicio = document.getElementById('servicio');
 const inputPrecio = document.getElementById('precio');
 
@@ -522,7 +563,6 @@ inputServicio?.addEventListener('change', () => {
     }
 });
 
-// Exportar clientes a CSV
 btnExportarCSV?.addEventListener('click', () => {
     if (!Array.isArray(clientes) || clientes.length === 0) {
         mostrarToast('No hay clientes para exportar', 'error');

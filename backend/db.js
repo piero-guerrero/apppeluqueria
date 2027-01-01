@@ -1,7 +1,11 @@
 const path = require('path');
+const fs = require('fs');
 const Database = require('better-sqlite3');
 
-const db = new Database(path.join(__dirname, 'peluqueria.db'));
+const dbPath = process.env.DB_PATH || path.join(__dirname, 'peluqueria.db');
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+const db = new Database(dbPath);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS clientes (
@@ -15,7 +19,7 @@ db.exec(`
     estado TEXT DEFAULT 'Pendiente',
     notas TEXT DEFAULT '',
     ultimo_mensaje TEXT DEFAULT '',
-    actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
+    actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP
   )
 `);
 

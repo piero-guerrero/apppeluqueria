@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión de Peluquería</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header con logo SVG y botón de tema -->
+        <header class="brand-header">
+            <svg class="brand-logo" viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">
+                <defs>
+                    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#f59e0b" />
+                        <stop offset="100%" stop-color="#b45309" />
+                    </linearGradient>
+                </defs>
+                <circle cx="32" cy="32" r="30" fill="#111827" stroke="url(#goldGrad)" stroke-width="2.5" />
+                <path d="M22 43 L42 21 M22 21 L42 43" stroke="#f8fafc" stroke-width="3.2" stroke-linecap="round" />
+                <circle cx="20" cy="45" r="4.5" fill="none" stroke="url(#goldGrad)" stroke-width="2.5" />
+                <circle cx="20" cy="19" r="4.5" fill="none" stroke="url(#goldGrad)" stroke-width="2.5" />
+                <rect x="46" y="18" width="5" height="28" rx="2.5" fill="#e5e7eb" />
+                <path d="M46 23 L51 20 M46 30 L51 27 M46 37 L51 34" stroke="#ef4444" stroke-width="2" />
+            </svg>
+            <div>
+                <h1>KingBarberShop</h1>
+                <p class="brand-subtitle">Registro de Clientes &amp; Citas</p>
+            </div>
+            <button type="button" id="btn-tema" class="btn-secundario" style="margin-left:auto;">Modo oscuro</button>
+        </header>
+
+        <!-- Resumen rápido -->
+        <section class="stats-grid" aria-label="Resumen de citas">
+            <div class="stat-card">
+                <span class="stat-label">Citas hoy</span>
+                <strong id="stat-hoy" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Ingresos (S/)</span>
+                <strong id="stat-ingresos" class="stat-value">S/ 0.00</strong>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Pendientes</span>
+                <strong id="stat-pendientes" class="stat-value">0</strong>
+            </div>
+        </section>
+
+        <!-- Formulario de registro ampliado -->
+        <form id="form-cliente">
+            <input id="nombre" type="text" placeholder="Nombre del cliente" required />
+            <input id="telefono" type="tel" placeholder="Teléfono / WhatsApp" required />
+            <input id="servicio" type="text" placeholder="Servicio (ej. Taper fade, Barba)" list="lista-servicios" />
+            <datalist id="lista-servicios">
+                <option value="Corte clásico" data-precio="20"></option>
+                <option value="Taper fade" data-precio="25"></option>
+                <option value="Barba" data-precio="15"></option>
+                <option value="Corte + Barba" data-precio="35"></option>
+            </datalist>
+            <input id="fecha-cita" type="date" />
+            <input id="hora-cita" type="time" />
+            <input id="precio" type="number" step="0.5" min="0" placeholder="Precio (S/)" />
+            <select id="estado">
+                <option value="Pendiente">Pendiente</option>
+                <option value="Confirmada">Confirmada</option>
+                <option value="Atendida">Atendida</option>
+                <option value="Cancelada">Cancelada</option>
+            </select>
+            <input id="notas" type="text" placeholder="Notas (ej. degradado bajo)" />
+            <button type="submit">Registrar Cliente</button>
+        </form>
+
+        <!-- Buscador + filtro de estado + exportar CSV -->
+        <div class="toolbar-filtros">
+            <input id="buscador" type="text" placeholder="🔍 Buscar cliente por nombre..." />
+            <select id="filtro-estado" aria-label="Filtrar por estado">
+                <option value="ALL">Todos los estados</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="Confirmada">Confirmada</option>
+                <option value="Atendida">Atendida</option>
+                <option value="Cancelada">Cancelada</option>
+            </select>
+            <button type="button" id="btn-exportar-csv" class="btn-secundario">Exportar CSV</button>
+        </div>
+
+        <!-- Tabla de clientes y citas con scroll horizontal -->
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Cliente</th>
+                        <th>Cita</th>
+                        <th>Servicio / Precio</th>
+                        <th>Estado</th>
+                        <th>Notas / Último envío</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="lista-clientes"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Modal IA -->
+    <div id="modal-ia" class="modal-backdrop" style="display: none;">
+        <div class="modal-box">
+            <h3>Redactar mensaje con IA</h3>
+            <p id="modal-ia-cliente" class="modal-sub"></p>
+
+            <label for="ia-contexto">Contexto para la cita</label>
+            <input id="ia-contexto" type="text" placeholder="Ej. Confirmar cita mañana a las 4pm" />
+
+            <div class="modal-acciones-top">
+                <button id="btn-generar-ia" type="button" class="btn-ia">Generar borrador</button>
+                <span id="ia-estado" class="ia-estado"></span>
+            </div>
+
+            <label for="ia-mensaje">Mensaje para WhatsApp (editable)</label>
+            <textarea id="ia-mensaje" rows="5" placeholder="Aquí aparecerá el mensaje redactado por Gemini..."></textarea>
+
+            <div class="modal-footer">
+                <button id="btn-copiar-ia" type="button" class="btn-secundario">Copiar</button>
+                <button id="btn-enviar-wa-ia" type="button" class="btn-whatsapp">Abrir WhatsApp</button>
+                <button id="btn-cerrar-ia" type="button" class="btn-cancelar">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container" class="toast-container"></div>
+    <script src="app.js"></script>
+</body>
+</html>

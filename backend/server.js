@@ -7,12 +7,23 @@ const db = require('./db');
 const app = express();
 const PORT = process.env.PORT || 3001;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const ADMIN_TOKEN = (process.env.ADMIN_TOKEN || '').trim();
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-const ESTADOS_VALIDOS = new Set(['Pendiente', 'Confirmada', 'Atendida', 'Cancelada']);
+const ESTADOS_MAP = {
+    pendiente: 'Pendiente',
+    confirmada: 'Confirmada',
+    atendida: 'Atendida',
+    cancelada: 'Cancelada'
+};
 
 app.use(cors());
 app.use(express.json());
+
+function normalizarEstado(estado) {
+    const clave = String(estado || '').trim().toLowerCase();
+    return ESTADOS_MAP[clave] || null;
+}
 
 function tieneApiKeyConfigurada() {
     const key = (process.env.GEMINI_API_KEY || '').trim();
@@ -21,6 +32,15 @@ function tieneApiKeyConfigurada() {
         key !== 'tu_clave_aqui' &&
         key !== 'TU_CLAVE_REAL_DE_AI_STUDIO'
     );
+}
+
+function exigirAdmin(req, res, next) {
+    if (!ADMIN_TOKEN) return next();
+    const tokenRecibido = String(req.get('x-admin-token') || '').trim();
+    if (tokenRecibido && tokenRecibido === ADMIN_TOKEN) {
+        return next();
+    }
+    return res.status(401).json({ error: 'No autorizado para administrar citas.' });
 }
 
 function normalizarFila(row) {
@@ -63,7 +83,7 @@ function validarClientePayload(body = {}, { parcial = false } = {}) {
     }
 
     if (Object.prototype.hasOwnProperty.call(body, 'estado')) {
-        if (!ESTADOS_VALIDOS.has(String(body.estado || '').trim())) {
+        if (!normalizarEstado(body.estado)) {
             errores.push('Estado no válido.');
         }
     }
@@ -81,7 +101,8 @@ app.get('/health', (req, res) => {
         ok: true,
         servicio: 'backend-peluqueria',
         modelo: GEMINI_MODEL,
-        geminiConfigurado: tieneApiKeyConfigurada()
+        geminiConfigurado: tieneApiKeyConfigurada(),
+        adminProtegido: Boolean(ADMIN_TOKEN)
     });
 });
 
@@ -96,8 +117,7 @@ app.post('/chat-prueba', (req, res) => {
     });
 });
 
-// CRUD Clientes / Citas (SQLite)
-app.get('/api/clientes', (req, res) => {
+app.get('/api/clientes', exigirAdmin, (req, res) => {
     try {
         const rows = db.prepare(`
             SELECT * FROM clientes
@@ -110,6 +130,7 @@ app.get('/api/clientes', (req, res) => {
     }
 });
 
+// Público: permite que index.html registre reservas nuevas
 app.post('/api/clientes', (req, res) => {
     try {
         const body = req.body || {};
@@ -130,6 +151,8 @@ app.post('/api/clientes', (req, res) => {
             ultimoMensaje = ''
         } = body;
 
+        const estadoLimpio = normalizarEstado(estado) || 'Pendiente';
+
         const info = db.prepare(`
             INSERT INTO clientes (nombre, telefono, servicio, fecha_cita, hora_cita, precio, estado, notas, ultimo_mensaje)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -140,7 +163,7 @@ app.post('/api/clientes', (req, res) => {
             String(fechaCita).trim(),
             String(horaCita).trim(),
             Number(precio) || 0,
-            String(estado || 'Pendiente').trim(),
+            estadoLimpio,
             String(notas).trim(),
             String(ultimoMensaje).trim()
         );
@@ -153,7 +176,7 @@ app.post('/api/clientes', (req, res) => {
     }
 });
 
-app.put('/api/clientes/:id', (req, res) => {
+app.put('/api/clientes/:id', exigirAdmin, (req, res) => {
     try {
         const id = parsearIdValido(req.params.id);
         if (!id) {
@@ -175,7 +198,7 @@ app.put('/api/clientes/:id', (req, res) => {
         const fechaCita = body.fechaCita !== undefined ? String(body.fechaCita).trim() : actual.fecha_cita;
         const horaCita = body.horaCita !== undefined ? String(body.horaCita).trim() : actual.hora_cita;
         const precio = body.precio !== undefined ? Number(body.precio) : actual.precio;
-        const estado = body.estado !== undefined ? String(body.estado).trim() : actual.estado;
+        const estado = body.estado !== undefined ? normalizarEstado(body.estado) : actual.estado;
         const notas = body.notas !== undefined ? String(body.notas).trim() : actual.notas;
         const ultimoMensaje = body.ultimoMensaje !== undefined ? String(body.ultimoMensaje).trim() : actual.ultimo_mensaje;
 
@@ -194,7 +217,7 @@ app.put('/api/clientes/:id', (req, res) => {
     }
 });
 
-app.delete('/api/clientes/:id', (req, res) => {
+app.delete('/api/clientes/:id', exigirAdmin, (req, res) => {
     try {
         const id = parsearIdValido(req.params.id);
         if (!id) {
@@ -210,7 +233,7 @@ app.delete('/api/clientes/:id', (req, res) => {
     }
 });
 
-app.post('/api/ia-cita', async (req, res) => {
+app.post('/api/ia-cita', exigirAdmin, async (req, res) => {
     try {
         const { mensaje, cliente } = req.body || {};
         if (!mensaje || !String(mensaje).trim()) {
